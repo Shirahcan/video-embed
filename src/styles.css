@@ -560,3 +560,17 @@
 .ve-drawn__notice--doc { border-radius: 18px; }
 .ve-drawn__doc-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ve-drawn__doc-error { font-size: 12px; color: color-mix(in srgb, var(--ve-danger) 70%, #fff); }
+
+/* A test call's simulated room (SimulatedCallRoom): no camera, a tile per person, the Test call panel. */
+.ve-sim__stage { display: flex; align-items: center; justify-content: center; min-height: 320px; height: var(--ve-stage-height, 52vh); }
+.ve-sim__badge { position: absolute; top: 12px; left: 12px; z-index: 11; background: color-mix(in srgb, var(--ve-warn) 18%, white); color: var(--ve-warn); }
+.ve-sim__tiles { list-style: none; margin: 0; padding: 48px 16px 72px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-content: center; width: 100%; }
+.ve-sim__tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 180px; height: 120px; border-radius: 14px; background: #1e293b; color: #e2e8f0; }
+.ve-sim__initials { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 999px; background: var(--ve-accent); color: var(--ve-accent-ink); font-weight: 700; font-size: 15px; }
+.ve-sim__name { font-size: 13px; font-weight: 600; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ve-sim__bar { position: absolute; bottom: 12px; left: 0; right: 0; z-index: 11; display: flex; justify-content: center; }
+.ve-sim__panel { display: grid; gap: 10px; padding: 16px; border-radius: var(--ve-radius); border: 1px dashed color-mix(in srgb, var(--ve-warn) 45%, white); background: color-mix(in srgb, var(--ve-surface) 75%, transparent); }
+.ve-sim__title { margin: 0; font-size: 14px; font-weight: 700; color: var(--ve-ink); }
+.ve-sim__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ve-sim__transcript { display: grid; gap: 8px; max-width: 420px; }
+.ve-sim__lines { resize: vertical; font-family: inherit; }

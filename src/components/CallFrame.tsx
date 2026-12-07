@@ -17,6 +17,7 @@ import { CallTimer } from './CallTimer';
 import { ScheduledEndCue } from './ScheduledEndCue';
 import { Troubleshooter } from './Troubleshooter';
 import type { CallPanel } from './DrawnProductPanel';
+import { SimulatedCallRoom, type CallSimulation } from './SimulatedCallRoom';
 
 /** Tries to join again after Daily's connection broke, and the wait before the second. */
 const MAX_RETRIES = 2;
@@ -173,8 +174,38 @@ export interface CallFrameProps {
   aloneAfterMinutes?: number;
   /** Hide the frame. */
   enabled?: boolean;
+  /**
+   * A TEST call (the room was created `is_test`): the service simulates it, so the kit draws
+   * {@link SimulatedCallRoom} instead and never loads Daily or asks for a camera. Join, Leave, presence and
+   * the call's end still run through the product's callbacks; `send` carries the test panel's events.
+   */
+  simulation?: CallSimulation | null;
   className?: string;
   style?: CSSProperties;
+}
+
+/** The call: a test call's simulated room, or the real Daily call. */
+export function CallFrame(props: CallFrameProps) {
+  const { simulation, enabled = true } = props;
+  if (simulation) {
+    if (!enabled) return null;
+    return (
+      <SimulatedCallRoom
+        simulation={simulation}
+        presence={props.userName ? undefined : props.presence}
+        onJoined={props.onJoined}
+        onLeft={props.onLeft}
+        onLeftCall={props.onLeftCall}
+        onEnded={props.onEnded}
+        onParticipantsChange={props.onParticipantsChange}
+        overlay={props.overlay}
+        className={props.className}
+        style={props.style}
+      />
+    );
+  }
+
+  return <DailyCallFrame {...props} />;
 }
 
 /** The call: Daily Prebuilt plus typed failures, automatic repair, the knock bar and help. */
@@ -200,7 +231,7 @@ async function stillAsking(): Promise<boolean> {
 /** Ending the call: the host's confirm, the request, and the call being over for everyone. */
 type EndStep = 'none' | 'confirm' | 'ending' | 'left-host' | 'ended';
 
-export function CallFrame({ url, userName = null, knockName = null, fetchFreshUrl, onJoined, onLeft, onLeftCall, onRemovePerson, panels, onDrawnShowing, transcribing = false, onDocumentUpload, uploadMaxBytes, uploadAccept, onFailure, onDeviceError, onKnock, onEndForEveryone, checkEnded, onEnded, presence, backup, scheduledEnd = null, endCueAction, startedAt = null, onParticipantsChange, micRef, overlay, aloneAfterMinutes = 15, singleTab = true, rememberAs = null, confirmLeave = false, drawn = false, compact = null, onScreenChange, continuity = false, enabled = true, className, style }: CallFrameProps) {
+function DailyCallFrame({ url, userName = null, knockName = null, fetchFreshUrl, onJoined, onLeft, onLeftCall, onRemovePerson, panels, onDrawnShowing, transcribing = false, onDocumentUpload, uploadMaxBytes, uploadAccept, onFailure, onDeviceError, onKnock, onEndForEveryone, checkEnded, onEnded, presence, backup, scheduledEnd = null, endCueAction, startedAt = null, onParticipantsChange, micRef, overlay, aloneAfterMinutes = 15, singleTab = true, rememberAs = null, confirmLeave = false, drawn = false, compact = null, onScreenChange, continuity = false, enabled = true, className, style }: CallFrameProps) {
   // Call continuity: one id per browser, and what to do about the person's other device.
   const [deviceId] = useState<string | null>(() => (continuity && presence && !userName && typeof window !== 'undefined' ? presenceDeviceId() : null));
   // 'checking' until the service answers; 'other' when they are in on another device and have not chosen.

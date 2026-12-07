@@ -33,6 +33,8 @@ export { useMediaCheck } from './hooks/useMediaCheck';
 export type { CameraStatus, DeviceOption, MediaCheck, MicStatus, SpeakerStatus } from './hooks/useMediaCheck';
 export { CallFrame } from './components/CallFrame';
 export type { CallFrameProps, LeftCallHow, RecoveryStatus } from './components/CallFrame';
+export { parseTranscriptLines, SimulatedCallRoom, TRANSCRIPT_SCRIPTS } from './components/SimulatedCallRoom';
+export type { CallSimulation, SimulatedCallEvent, SimulatedCallRoomProps, SimulatedPerson, TranscriptScript } from './components/SimulatedCallRoom';
 export { DeviceCheck } from './components/DeviceCheck';
 export { ExternalCall, externalCallPlatform } from './components/ExternalCall';
 export { BackupCallOffer } from './components/BackupCallOffer';
