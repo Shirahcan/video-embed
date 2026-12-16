@@ -192,6 +192,12 @@ export function CallFrame(props: CallFrameProps) {
     return (
       <SimulatedCallRoom
         simulation={simulation}
+        // The drawn screen on the simulated call: what a real call on this device would draw, minus media.
+        drawn={Boolean(props.drawn)}
+        panels={props.panels}
+        transcribing={props.transcribing}
+        onDocumentUpload={props.onDocumentUpload}
+        uploadMaxBytes={props.uploadMaxBytes}
         presence={props.userName ? undefined : props.presence}
         onJoined={props.onJoined}
         onLeft={props.onLeft}

@@ -4,6 +4,10 @@ import type { CallParticipant } from '../hooks/useDailyFrame';
 import { initialsOf } from '../initials';
 import { cx, useVideoUi } from '../theme';
 import type { LeftCallHow } from './CallFrame';
+import { DrawnStage, DrawnStageBoundary } from './DrawnStage';
+import type { CallPanel } from './DrawnProductPanel';
+import type { DocumentUploadHandler } from '../drawnDocRequests';
+import { SimulatedDailyCall } from '../simulatedCall';
 
 /**
  * A TEST call's room (Portify plan simulated-calendar-video-2026-12-07, phase 10). The service simulates the call
@@ -48,6 +52,16 @@ export interface CallSimulation {
 
 export interface SimulatedCallRoomProps {
   simulation: CallSimulation;
+  /**
+   * Draw the REAL drawn call screen (DrawnStage) on a simulated call object (`SimulatedDailyCall`), so a tester or a
+   * walk reaches the bar, People, hands, chat, the product's panels, document asks and layouts. Off: the bare tiles.
+   */
+  drawn?: boolean;
+  /** The product's own panels on the drawn screen (as CallFrame's `panels`). */
+  panels?: CallPanel[];
+  transcribing?: boolean;
+  onDocumentUpload?: DocumentUploadHandler;
+  uploadMaxBytes?: number;
   presence?: PresenceSender;
   onJoined?: () => void;
   onLeft?: () => void;
@@ -74,7 +88,7 @@ export function parseTranscriptLines(text: string): { speaker: string; text: str
     .filter((l) => l.text !== '');
 }
 
-export function SimulatedCallRoom({ simulation, presence, onJoined, onLeft, onLeftCall, onEnded, onParticipantsChange, overlay, className, style }: SimulatedCallRoomProps) {
+export function SimulatedCallRoom({ simulation, drawn = false, panels, transcribing = false, onDocumentUpload, uploadMaxBytes, presence, onJoined, onLeft, onLeftCall, onEnded, onParticipantsChange, overlay, className, style }: SimulatedCallRoomProps) {
   const { labels, classNames } = useVideoUi();
   const [step, setStep] = useState<Step>('joining');
   const [present, setPresent] = useState<string[]>([]);
@@ -189,6 +203,30 @@ export function SimulatedCallRoom({ simulation, presence, onJoined, onLeft, onLe
   const others = everyone.filter((p) => p.id !== simulation.self.id);
   const live = step === 'in' || step === 'joining';
 
+  // The drawn screen on a simulated call: one call object for this room, kept in step with who is present.
+  const [standard, setStandard] = useState(false);
+  const takeOutRef = useRef(takeOut);
+  useEffect(() => {
+    takeOutRef.current = takeOut;
+  });
+  const [simCall] = useState(
+    () =>
+      new SimulatedDailyCall(simulation.self, (id) => {
+        const person = simRef.current.people.find((p) => p.id === id);
+        if (person) void takeOutRef.current(person);
+      }),
+  );
+  const presentKey = present.join('|');
+  useEffect(() => {
+    simCall.setPresent(present.map((id) => everyone.find((p) => p.id === id)).filter((p): p is SimulatedPerson => Boolean(p)));
+    // `everyone` is rebuilt each render; who is present is what changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [simCall, presentKey]);
+  useEffect(() => {
+    if (step === 'in') simCall.joined();
+  }, [simCall, step]);
+  const drawnUp = drawn && !standard && step === 'in';
+
   return (
     <div className={cx('ve-call ve-sim', className)} style={style} data-test-call="true">
       <div className="ve-stage ve-sim__stage">
@@ -202,6 +240,19 @@ export function SimulatedCallRoom({ simulation, presence, onJoined, onLeft, onLe
               </button>
             )}
           </div>
+        ) : drawnUp ? (
+          <DrawnStageBoundary onCrash={() => setStandard(true)}>
+            <DrawnStage
+              call={simCall.asDailyCall()}
+              onLeave={() => void leave()}
+              onEndForEveryone={simulation.self.isOwner ? () => void endForEveryone() : undefined}
+              onUseStandard={() => setStandard(true)}
+              panels={panels}
+              transcribing={transcribing}
+              onDocumentUpload={onDocumentUpload}
+              uploadMaxBytes={uploadMaxBytes}
+            />
+          </DrawnStageBoundary>
         ) : (
           <ul className="ve-sim__tiles">
             {present.map((id) => (
@@ -213,7 +264,7 @@ export function SimulatedCallRoom({ simulation, presence, onJoined, onLeft, onLe
           </ul>
         )}
         {overlay}
-        {live && (
+        {live && !drawnUp && (
           <div className="ve-sim__bar">
             <button type="button" className={cx('ve-btn', classNames.button)} onClick={() => void leave()} disabled={busy || step !== 'in'}>
               {labels.drawnLeave}
