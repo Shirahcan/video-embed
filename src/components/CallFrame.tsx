@@ -193,7 +193,8 @@ export function CallFrame(props: CallFrameProps) {
       <SimulatedCallRoom
         simulation={simulation}
         // The drawn screen on the simulated call: what a real call on this device would draw, minus media.
-        drawn={Boolean(props.drawn)}
+        // Same choice as a real call (device, "use the standard screen"), so a phone tester sees what a phone user would.
+        drawn={chooseCallScreen(Boolean(props.drawn)) === 'drawn'}
         panels={props.panels}
         transcribing={props.transcribing}
         onDocumentUpload={props.onDocumentUpload}
