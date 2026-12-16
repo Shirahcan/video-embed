@@ -103,6 +103,23 @@ describe('A drawn test call', () => {
     await waitFor(() => expect(within(stage).getAllByText(/Maria Garcia/).length).toBeGreaterThan(0));
   });
 
+  it("a host's Leave offers its two choices by their titles, each described by its detail", async () => {
+    const sim = simulation();
+    render(<CallFrame url="https://shirah.daily.co/test-room" simulation={sim} drawn fetchFreshUrl={async () => ''} />);
+    // The bar settles (it measures and folds) once the call is up; press Leave after that.
+    await screen.findByRole('button', { name: /people in the call/i });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    });
+    const leave = await screen.findByRole('menuitem', { name: 'Leave the call' });
+    expect(leave.getAttribute('aria-describedby')).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'End for everyone' })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(leave);
+    });
+    await waitFor(() => expect(sim.send).toHaveBeenCalledWith({ type: 'left', person: sim.self }));
+  });
+
   it('without drawn it keeps the bare simulated room', async () => {
     const sim = simulation();
     render(<CallFrame url="https://shirah.daily.co/test-room" simulation={sim} fetchFreshUrl={async () => ''} />);

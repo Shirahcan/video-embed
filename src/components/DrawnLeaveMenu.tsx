@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useVideoUi } from '../theme';
 import { Control } from './DrawnControl';
 import { EndCallIcon, ExitIcon, LeaveIcon } from './icons';
@@ -12,6 +12,7 @@ export function DrawnLeaveMenu({ onLeave, onEndForEveryone }: { onLeave: () => v
   const { labels } = useVideoUi();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
+  const id = useId();
 
   useEffect(() => {
     if (!open) return undefined;
@@ -42,6 +43,9 @@ export function DrawnLeaveMenu({ onLeave, onEndForEveryone }: { onLeave: () => v
             type="button"
             role="menuitem"
             className="ve-drawn__menu-item"
+            // Named by its title and described by its detail, so a screen reader says "Leave the call" first.
+            aria-labelledby={`${id}-leave`}
+            aria-describedby={`${id}-leave-detail`}
             onClick={() => {
               setOpen(false);
               onLeave();
@@ -49,14 +53,16 @@ export function DrawnLeaveMenu({ onLeave, onEndForEveryone }: { onLeave: () => v
           >
             <span className="ve-drawn__menu-icon"><ExitIcon /></span>
             <span className="ve-drawn__menu-text">
-              <span className="ve-drawn__menu-title">{labels.drawnLeaveOnly}</span>
-              <span className="ve-drawn__menu-detail">{labels.drawnLeaveOnlyDetail}</span>
+              <span id={`${id}-leave`} className="ve-drawn__menu-title">{labels.drawnLeaveOnly}</span>
+              <span id={`${id}-leave-detail`} className="ve-drawn__menu-detail">{labels.drawnLeaveOnlyDetail}</span>
             </span>
           </button>
           <button
             type="button"
             role="menuitem"
             className="ve-drawn__menu-item ve-drawn__menu-item--danger"
+            aria-labelledby={`${id}-end`}
+            aria-describedby={`${id}-end-detail`}
             onClick={() => {
               setOpen(false);
               onEndForEveryone();
@@ -64,8 +70,8 @@ export function DrawnLeaveMenu({ onLeave, onEndForEveryone }: { onLeave: () => v
           >
             <span className="ve-drawn__menu-icon"><EndCallIcon /></span>
             <span className="ve-drawn__menu-text">
-              <span className="ve-drawn__menu-title">{labels.endForEveryone}</span>
-              <span className="ve-drawn__menu-detail">{labels.drawnEndDetail}</span>
+              <span id={`${id}-end`} className="ve-drawn__menu-title">{labels.endForEveryone}</span>
+              <span id={`${id}-end-detail`} className="ve-drawn__menu-detail">{labels.drawnEndDetail}</span>
             </span>
           </button>
         </span>
