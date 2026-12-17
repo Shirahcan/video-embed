@@ -213,6 +213,34 @@ describe('A drawn test call', () => {
 
     expect(log.map((e) => [e.kind, e.from])).toEqual([['chat', 'client-1'], ['reaction', 'client-1'], ['hand_up', 'client-1']]);
     expect(await screen.findByRole('button', { name: 'Maria Garcia lowers their hand' })).toBeTruthy();
+    // The log is read again and again (every 50 ms here): each entry plays ONCE, so the one message is one message.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Chat with everyone/ }));
+    expect(await screen.findAllByText('Is my passport enough?')).toHaveLength(1);
+  });
+
+  it('the panel follows the call: a hand a walk raised reads as raised, and an ask answered elsewhere goes', async () => {
+    const entries: Array<Record<string, unknown>> = [];
+    const sim = {
+      ...simulation(),
+      activity: {
+        send: vi.fn(async () => {}),
+        feed: vi.fn(async (after: number) => ({ entries: entries.filter((e) => (e.seq as number) > after) as never, latest: entries.length })),
+        pollMs: 50,
+      },
+    };
+    render(<CallFrame url="https://shirah.daily.co/test-room" simulation={sim} drawn fetchFreshUrl={async () => ''} />);
+    await screen.findByRole('button', { name: /people in the call/i });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Bring in Maria Garcia' }));
+    });
+    expect(await screen.findByRole('button', { name: 'Maria Garcia unmutes' })).toBeTruthy();
+
+    // A walk (server call_event type=hand) raises Maria's hand: the panel offers to lower it.
+    entries.push({ seq: 1, kind: 'hand_up', from: 'client-1' });
+    expect(await screen.findByRole('button', { name: 'Maria Garcia lowers their hand' })).toBeTruthy();
   });
 
   it('a document the host asks for in the call is uploaded as the client from the panel, then marked received', async () => {

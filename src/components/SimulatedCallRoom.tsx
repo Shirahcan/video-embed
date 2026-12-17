@@ -254,6 +254,28 @@ export function SimulatedCallRoom({ simulation, drawn = false, panels, transcrib
   const [hands, setHands] = useState<Record<string, boolean>>({});
   const [muted, setMuted] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // The panel follows the CALL, not only its own presses: a hand or mute set by a walk (server call_event) or another
+  // browser, and an ask answered there, show here too (found by the multi-party validation, 2026-12-17).
+  useEffect(() => {
+    const onUpdated = (event?: unknown) => {
+      const p = (event as { participant?: { session_id?: string; audio?: boolean; local?: boolean; userData?: { ve_hand?: number | null } } } | undefined)?.participant;
+      if (!p?.session_id || p.local) return;
+      const id = p.session_id;
+      setHands((h) => (Boolean(h[id]) === Boolean(p.userData?.ve_hand) ? h : { ...h, [id]: Boolean(p.userData?.ve_hand) }));
+      setMuted((m) => (Boolean(m[id]) === !p.audio ? m : { ...m, [id]: !p.audio }));
+    };
+    const onMessage = (event?: unknown) => {
+      const e = event as { data?: { event?: string; id?: string }; fromId?: string } | undefined;
+      if (e?.data?.event !== 've-doc-received' || !e.fromId || !e.data.id) return;
+      const { fromId } = e;
+      const doneId = e.data.id;
+      setAsks((a) => a.filter((x) => !(x.to === fromId && x.id === doneId)));
+    };
+    simCall.on('participant-updated', onUpdated).on('app-message', onMessage);
+    return () => {
+      simCall.off('participant-updated', onUpdated).off('app-message', onMessage);
+    };
+  }, [simCall]);
   const asPerson = async (person: SimulatedPerson, entry: SimActivityOut, done: string) => {
     const log = simRef.current.activity;
     if (!log) return false;
@@ -292,16 +314,26 @@ export function SimulatedCallRoom({ simulation, drawn = false, panels, transcrib
   useEffect(() => {
     if (!activityLog || step !== 'in') return undefined;
     let stopped = false;
+    // One read at a time, and each entry played once: a slow read overlapping the next tick used to play the same
+    // chat line twice (found by the multi-party validation, 2026-12-17).
+    let reading = false;
     const read = () => {
+      if (reading) return;
+      reading = true;
       const after = seen.current ?? 0;
       activityLog
         .feed(after)
         .then(({ entries, latest }) => {
           if (stopped) return;
-          simCall.play(entries, seen.current === null);
-          seen.current = Math.max(latest, after);
+          const catchUp = seen.current === null;
+          const floor = seen.current ?? 0;
+          simCall.play(entries.filter((e) => e.seq > floor), catchUp);
+          seen.current = Math.max(latest, floor, ...entries.map((e) => e.seq));
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          reading = false;
+        });
     };
     read();
     const timer = setInterval(read, activityLog.pollMs ?? 2000);
@@ -442,13 +474,14 @@ export function SimulatedCallRoom({ simulation, drawn = false, panels, transcrib
                       </button>
                       <button type="button" className={cx('ve-btn', classNames.button)} disabled={busy}
                         onClick={() => {
-                          const off = !muted[p.id];
+                          // A simulated person joins with no sound (no media), so they start muted, as their tile shows.
+                          const off = !(muted[p.id] ?? true);
                           void asPerson(p, { kind: off ? 'mute' : 'unmute' }, off ? `${p.name} muted.` : `${p.name} unmuted.`).then((ok) => {
                             if (ok) setMuted((m) => ({ ...m, [p.id]: off }));
                           });
                         }}
                       >
-                        {muted[p.id] ? `${p.name} unmutes` : `${p.name} mutes`}
+                        {(muted[p.id] ?? true) ? `${p.name} unmutes` : `${p.name} mutes`}
                       </button>
                       {theirAsks.map((a) => (
                         <button key={a.id} type="button" className={cx('ve-btn ve-btn--primary', classNames.button, classNames.buttonPrimary)} disabled={busy}

@@ -40,8 +40,12 @@ export function useDrawnChat(call: DailyCall, selfName: string, open: boolean) {
       const e = event as { data?: unknown; fromId?: string } | undefined;
       const msg = readChatMessage(e?.data);
       if (!msg) return;
+      // The id is fixed NOW: read inside the updater, two messages in one batch both took the last number and
+      // shared a React key (multi-party validation, 2026-12-17).
       seq.current += 1;
-      setMessages((list) => [...list, { id: `${e?.fromId ?? 'x'}-${seq.current}`, name: msg.name, text: msg.text, at: Date.now(), mine: false }]);
+      const id = `${e?.fromId ?? 'x'}-${seq.current}`;
+      const at = Date.now();
+      setMessages((list) => [...list, { id, name: msg.name, text: msg.text, at, mine: false }]);
       if (!openRef.current) setUnread((n) => n + 1);
     };
     call.on('app-message', onMessage);
@@ -60,7 +64,9 @@ export function useDrawnChat(call: DailyCall, selfName: string, open: boolean) {
         return false;
       }
       seq.current += 1;
-      setMessages((list) => [...list, { id: `me-${seq.current}`, name: selfName, text, at: Date.now(), mine: true }]);
+      const id = `me-${seq.current}`;
+      const at = Date.now();
+      setMessages((list) => [...list, { id, name: selfName, text, at, mine: true }]);
       return true;
     },
     [call, selfName],
