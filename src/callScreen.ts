@@ -3,12 +3,17 @@
  * Daily Prebuilt. Decided by what the device can do, never by role: every product and every role
  * reads the same answer on the same browser.
  *
- * Drawn only when ALL hold:
+ * Drawn when ALL hold:
  * - the product allows it (its own gate);
- * - the browser has Document Picture-in-Picture (desktop Chrome / Edge today), which the drawn
- *   screen needs for its floating window;
- * - it is not a phone or tablet (a touch-only pointer, or a mobile user agent);
+ * - the browser can make a call at all (WebRTC and camera / microphone access), as Daily's call
+ *   object needs: desktop Chrome, Edge, Firefox and Safari, and Safari on iPhone / iPad and Chrome
+ *   on Android;
  * - the person has not chosen the standard screen on this device ("Use the standard call screen").
+ *
+ * The floating window (Document Picture-in-Picture, desktop Chrome / Edge today) is an EXTRA where
+ * the browser has it, never a condition (owner 2026-12-17: "we shouldn't disable the entire thing
+ * just because the floating call window cannot be activated"). Elsewhere the Pop out button and the
+ * auto-float setting simply are not offered, and Present is offered only where screen sharing works.
  *
  * Anything else gets Prebuilt, which is also where every drawn-screen failure falls back to.
  */
@@ -92,9 +97,16 @@ export function canFloatDrawnCall(): boolean {
   return typeof window !== 'undefined' && 'documentPictureInPicture' in window;
 }
 
+/** The browser can make a call: WebRTC plus camera / microphone access (what Daily's call object runs on). */
+export function canMakeCall(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  return typeof (window as unknown as { RTCPeerConnection?: unknown }).RTCPeerConnection === 'function'
+    && typeof navigator.mediaDevices?.getUserMedia === 'function';
+}
+
 export function chooseCallScreen(drawnAllowed: boolean): CallScreen {
   if (!drawnAllowed || typeof window === 'undefined') return 'prebuilt';
-  if (!canFloatDrawnCall() || isHandheld() || prefersStandardScreen()) return 'prebuilt';
+  if (!canMakeCall() || prefersStandardScreen()) return 'prebuilt';
   return 'drawn';
 }
 

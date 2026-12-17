@@ -187,8 +187,8 @@ describe('A drawn test call', () => {
     const sim = {
       ...simulation(),
       activity: {
-        send: vi.fn(async (e: Record<string, unknown>) => {
-          log.push({ ...e, seq: log.length + 1 });
+        send: vi.fn(async (e: object) => {
+          log.push({ ...(e as Record<string, unknown>), seq: log.length + 1 });
         }),
         feed: vi.fn(async (after: number) => ({ entries: log.filter((e) => (e.seq as number) > after) as never, latest: log.length })),
         pollMs: 50,
@@ -222,8 +222,8 @@ describe('A drawn test call', () => {
       ...simulation(),
       uploadAs,
       activity: {
-        send: vi.fn(async (e: Record<string, unknown>) => {
-          log.push({ ...e, seq: log.length + 1 });
+        send: vi.fn(async (e: object) => {
+          log.push({ ...(e as Record<string, unknown>), seq: log.length + 1 });
         }),
         feed: vi.fn(async () => ({ entries: [] as never, latest: 0 })),
       },

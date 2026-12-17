@@ -6,7 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * The call never moves: the kit renders a compact stage INTO the floating window through a React
  * portal, while the call object and every <audio> element stay in the page, so the sound never
  * pauses (P1 spike). Closing the window brings the full stage back. Browsers without Document PiP
- * never reach the drawn screen (chooseCallScreen), so there is nothing to offer there.
+ * (Safari, Firefox, every phone) still get the drawn screen; `supported` is false there, so Pop out
+ * and the auto-float setting are simply not offered.
  */
 export const AUTO_FLOAT_KEY = 've_auto_float';
 

@@ -108,17 +108,23 @@ describe('which call screen a device gets', () => {
     vi.restoreAllMocks();
   });
 
-  it('is drawn only when the product allows it, the browser can float it, it is not a phone, and the person has not chosen the standard screen', () => {
+  it('is drawn when the product allows it, the browser can make a call, and the person has not chosen the standard screen', () => {
     expect(chooseCallScreen(true)).toBe('drawn');
     expect(chooseCallScreen(false)).toBe('prebuilt');
 
+    // No floating window (Safari, Firefox, phones) is NOT a reason for Prebuilt (owner 2026-12-17).
     delete win.documentPictureInPicture;
-    expect(chooseCallScreen(true)).toBe('prebuilt');
+    expect(chooseCallScreen(true)).toBe('drawn');
+    const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148');
+    expect(chooseCallScreen(true)).toBe('drawn');
+    ua.mockRestore();
     win.documentPictureInPicture = {};
 
-    const ua = vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148');
+    // A browser with no WebRTC cannot run the call object at all.
+    const rtc = win.RTCPeerConnection;
+    delete win.RTCPeerConnection;
     expect(chooseCallScreen(true)).toBe('prebuilt');
-    ua.mockRestore();
+    win.RTCPeerConnection = rtc;
 
     preferStandardScreen();
     expect(window.localStorage.getItem(STANDARD_SCREEN_KEY)).toBe('standard');

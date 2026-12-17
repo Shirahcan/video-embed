@@ -10,7 +10,7 @@ export { VideoUiProvider, useVideoUi, videoThemeStyle } from './theme';
 export type { VideoClassNames, VideoTheme, VideoUiProviderProps } from './theme';
 export { toCallParticipants, useDailyFrame } from './hooks/useDailyFrame';
 export type { CallAccess, CallParticipant, FrameState, UseDailyFrameOptions, UseDailyFrameResult, WaitingPerson } from './hooks/useDailyFrame';
-export { canFloatDrawnCall, chooseCallScreen, clearStandardScreenPreference, isHandheld, preferStandardScreen, prefersStandardScreen, splitJoinUrl, STANDARD_SCREEN_KEY } from './callScreen';
+export { canFloatDrawnCall, canMakeCall, chooseCallScreen, clearStandardScreenPreference, isHandheld, preferStandardScreen, prefersStandardScreen, splitJoinUrl, STANDARD_SCREEN_KEY } from './callScreen';
 export type { CallScreen } from './callScreen';
 export { DrawnStage, DrawnStageBoundary } from './components/DrawnStage';
 export type { CallPanel } from './components/DrawnProductPanel';
