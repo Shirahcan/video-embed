@@ -59,7 +59,7 @@ vi.mock('@daily-co/daily-js', () => ({
 import { renderHook } from '@testing-library/react';
 import { CallFrame } from '../src/components/CallFrame';
 import { CallInAnotherTabNotice } from '../src/components/CallInAnotherTabNotice';
-import { callRunningInAnotherTab, forgetInCall, rememberInCall, wasInCallRecently } from '../src/callMemory';
+import { callRunningInAnotherTab, forgetInCall, keepCallThroughReload, rememberInCall, wasInCallRecently } from '../src/callMemory';
 import { useSingleTabCall } from '../src/hooks/useSingleTabCall';
 
 const latest = () => frames[frames.length - 1]!;
@@ -84,6 +84,21 @@ describe('the call beyond the page', () => {
     rememberInCall('meeting:1');
     forgetInCall('meeting:1');
     expect(wasInCallRecently('meeting:1')).toBe(false);
+  });
+
+  it('keeps the call through a reload made on purpose, even when the call unmounts on the way out', () => {
+    // MployNow 2026-12-17: a language switch re-keyed the tree before its reload; the unmount read as leaving.
+    rememberInCall('meeting:7');
+    const restore = keepCallThroughReload();
+    forgetInCall('meeting:7');
+    expect(wasInCallRecently('meeting:7')).toBe(false);
+    restore();
+    expect(wasInCallRecently('meeting:7')).toBe(true);
+
+    // Not in a call: nothing is invented.
+    window.sessionStorage.clear();
+    keepCallThroughReload()();
+    expect(wasInCallRecently('meeting:7')).toBe(false);
   });
 
   it('sees a live call lock from another tab, never a stale one and never its own', () => {

@@ -51,6 +51,24 @@ export function forgetInCall(key?: string): void {
   }
 }
 
+/**
+ * About to reload the page ON PURPOSE (a language switch that must fetch server text again): keep whatever call this tab is
+ * in through it. Call before the work that leads to the reload, then call the returned function right before reloading.
+ * Anything on the way out that unmounts the call (a context change re-keying the tree) would otherwise read as leaving it
+ * and forget it (MployNow 2026-12-17: switching to English mid-call landed the person back on Join).
+ */
+export function keepCallThroughReload(): () => void {
+  const kept = readMemory();
+  return () => {
+    if (!kept) return;
+    try {
+      window.sessionStorage.setItem(MEMORY_KEY, JSON.stringify({ key: kept.key, ts: Date.now() }));
+    } catch {
+      /* fail safe */
+    }
+  };
+}
+
 /** This tab was in the call `key` moments ago (a reload, a crash of the page). */
 export function wasInCallRecently(key: string, withinMs: number = REJOIN_WINDOW_MS): boolean {
   if (typeof window === 'undefined') return false;

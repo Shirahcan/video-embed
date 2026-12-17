@@ -21,7 +21,7 @@ export { arrangeStage, arrangementLayers, chooseDrawnLayout, drawnPeople, fitTil
 export type { DrawnArrangement, DrawnLayout, DrawnLayoutMode, DrawnPerson } from './drawnLayout';
 export { useCallPresence } from './hooks/useCallPresence';
 export { useSingleTabCall } from './hooks/useSingleTabCall';
-export { callRunningInAnotherTab, forgetInCall, REJOIN_WINDOW_MS, rememberInCall, useCallInAnotherTab, wasInCallRecently } from './callMemory';
+export { callRunningInAnotherTab, forgetInCall, keepCallThroughReload, REJOIN_WINDOW_MS, rememberInCall, useCallInAnotherTab, wasInCallRecently } from './callMemory';
 export { CallInAnotherTabNotice } from './components/CallInAnotherTabNotice';
 export type { CallInAnotherTabNoticeProps } from './components/CallInAnotherTabNotice';
 export type { SingleTabCall } from './hooks/useSingleTabCall';
