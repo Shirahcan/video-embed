@@ -7,7 +7,8 @@ import type { LeftCallHow } from './CallFrame';
 import { DrawnStage, DrawnStageBoundary } from './DrawnStage';
 import type { CallPanel } from './DrawnProductPanel';
 import type { DocumentUploadHandler } from '../drawnDocRequests';
-import { SimulatedDailyCall } from '../simulatedCall';
+import { SimulatedDailyCall, type SimActivityEntry, type SimActivityOut } from '../simulatedCall';
+import { REACTIONS } from '../drawnHands';
 
 /**
  * A TEST call's room (Portify plan simulated-calendar-video-2026-12-07, phase 10). The service simulates the call
@@ -48,6 +49,23 @@ export interface CallSimulation {
   /** Who is in the call now (participant ids), polled so two testers in two browsers see each other. */
   present?: () => Promise<string[]>;
   pollMs?: number;
+  /**
+   * The test call's shared activity log (owner 2026-12-17): what each person does inside the call (chat, reactions,
+   * hands, mutes, document asks). `send` records one thing someone did (`from` = whose); `feed` reads what came after a
+   * number. With it, every browser on the call and a walk acting as someone see each other; without it, this browser
+   * only.
+   */
+  activity?: {
+    send: (entry: SimActivityOut & { from: string; from_name?: string | null }) => Promise<void>;
+    feed: (after: number) => Promise<{ entries: SimActivityEntry[]; latest: number }>;
+    /** How often the log is read (ms). */
+    pollMs?: number;
+  };
+  /**
+   * The Test call panel's "<name> uploads it": store a TEST file for a document asked of that person, through their own
+   * upload route (the product's), before it is marked received. Without it the panel only marks it received.
+   */
+  uploadAs?: (person: SimulatedPerson, request: { id: string; title: string }) => Promise<void>;
 }
 
 export interface SimulatedCallRoomProps {
@@ -211,11 +229,87 @@ export function SimulatedCallRoom({ simulation, drawn = false, panels, transcrib
   });
   const [simCall] = useState(
     () =>
-      new SimulatedDailyCall(simulation.self, (id) => {
-        const person = simRef.current.people.find((p) => p.id === id);
-        if (person) void takeOutRef.current(person);
-      }),
+      new SimulatedDailyCall(
+        simulation.self,
+        (id) => {
+          const person = simRef.current.people.find((p) => p.id === id);
+          if (person) void takeOutRef.current(person);
+        },
+        // This browser's own actions go to the shared log (best effort: a failed write never stops the call).
+        (entry) => {
+          const log = simRef.current.activity;
+          if (log) void log.send({ ...entry, from: simRef.current.self.id, from_name: simRef.current.self.name }).catch(() => {});
+          // A document asked of someone here can be answered from the Test call panel, as that person.
+          if (entry.kind === 'doc_ask' && entry.to && entry.data?.id) {
+            const ask = { to: entry.to, id: entry.data.id, title: entry.data.title ?? 'the document' };
+            setAsks((a) => (a.some((x) => x.to === ask.to && x.id === ask.id) ? a : [...a, ask]));
+          }
+        },
+      ),
   );
+
+  // The Test call panel acting as the OTHER people (owner 2026-12-17): what they say, react, raise, mute or upload goes to
+  // the shared log as theirs, so every browser on the call (this one too) plays it.
+  const [asks, setAsks] = useState<{ to: string; id: string; title: string }[]>([]);
+  const [hands, setHands] = useState<Record<string, boolean>>({});
+  const [muted, setMuted] = useState<Record<string, boolean>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const asPerson = async (person: SimulatedPerson, entry: SimActivityOut, done: string) => {
+    const log = simRef.current.activity;
+    if (!log) return false;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await log.send({ ...entry, from: person.id, from_name: person.name });
+      setMessage({ ok: true, text: done });
+      return true;
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error && err.message ? err.message : String(err) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const uploadAs = async (person: SimulatedPerson, ask: { to: string; id: string; title: string }) => {
+    const upload = simRef.current.uploadAs;
+    setBusy(true);
+    setMessage(null);
+    try {
+      // The product stores a TEST file on that item through the person's own upload route, then it is "received".
+      if (upload) await upload(person, { id: ask.id, title: ask.title });
+      setAsks((a) => a.filter((x) => !(x.to === ask.to && x.id === ask.id)));
+      setBusy(false);
+      await asPerson(person, { kind: 'doc_received', to: simRef.current.self.id, data: { id: ask.id, title: ask.title } }, `${person.name} uploaded ${ask.title}.`);
+    } catch (err) {
+      setBusy(false);
+      setMessage({ ok: false, text: err instanceof Error && err.message ? err.message : String(err) });
+    }
+  };
+  // Everyone else's actions, read from the shared log while this browser is in the call. The first read only catches up
+  // on state (who has a hand up, who is muted); later ones play each thing as it happens.
+  const activityLog = simulation.activity;
+  const seen = useRef<number | null>(null);
+  useEffect(() => {
+    if (!activityLog || step !== 'in') return undefined;
+    let stopped = false;
+    const read = () => {
+      const after = seen.current ?? 0;
+      activityLog
+        .feed(after)
+        .then(({ entries, latest }) => {
+          if (stopped) return;
+          simCall.play(entries, seen.current === null);
+          seen.current = Math.max(latest, after);
+        })
+        .catch(() => {});
+    };
+    read();
+    const timer = setInterval(read, activityLog.pollMs ?? 2000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [activityLog, simCall, step]);
   const presentKey = present.join('|');
   useEffect(() => {
     simCall.setPresent(present.map((id) => everyone.find((p) => p.id === id)).filter((p): p is SimulatedPerson => Boolean(p)));
@@ -298,6 +392,76 @@ export function SimulatedCallRoom({ simulation, drawn = false, panels, transcrib
             Transcription fails
           </button>
         </div>
+
+        {/* What the other people do inside the call (owner 2026-12-17), when the product passes the shared log. */}
+        {simulation.activity && step === 'in'
+          ? others
+              .filter((p) => present.includes(p.id))
+              .map((p) => {
+                const draftId = `ve-sim-say-${p.id}`;
+                const theirAsks = asks.filter((a) => a.to === p.id);
+                return (
+                  <section key={p.id} className="ve-sim__person" aria-label={`As ${p.name}`}>
+                    <h4 className="ve-sim__title">{`As ${p.name}`}</h4>
+                    <label className="ve-picker__label" htmlFor={draftId}>{`Message from ${p.name}`}</label>
+                    <input
+                      id={draftId}
+                      className="ve-select"
+                      value={drafts[p.id] ?? ''}
+                      onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: e.target.value }))}
+                    />
+                    <div className="ve-sim__actions">
+                      <button
+                        type="button"
+                        className={cx('ve-btn', classNames.button)}
+                        disabled={busy || (drafts[p.id] ?? '').trim() === ''}
+                        onClick={() =>
+                          void asPerson(p, { kind: 'chat', data: { text: (drafts[p.id] ?? '').trim() } }, `${p.name} sent a message.`).then((ok) => {
+                            if (ok) setDrafts((d) => ({ ...d, [p.id]: '' }));
+                          })
+                        }
+                      >
+                        {`Send as ${p.name}`}
+                      </button>
+                      {REACTIONS.map((emoji) => (
+                        <button key={emoji} type="button" className={cx('ve-btn', classNames.button)} disabled={busy} aria-label={`${p.name} reacts ${emoji}`}
+                          onClick={() => void asPerson(p, { kind: 'reaction', data: { emoji } }, `${p.name} reacted ${emoji}.`)}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                      <button type="button" className={cx('ve-btn', classNames.button)} disabled={busy}
+                        onClick={() => {
+                          const up = !hands[p.id];
+                          void asPerson(p, { kind: up ? 'hand_up' : 'hand_down' }, up ? `${p.name} raised their hand.` : `${p.name} lowered their hand.`).then((ok) => {
+                            if (ok) setHands((h) => ({ ...h, [p.id]: up }));
+                          });
+                        }}
+                      >
+                        {hands[p.id] ? `${p.name} lowers their hand` : `${p.name} raises their hand`}
+                      </button>
+                      <button type="button" className={cx('ve-btn', classNames.button)} disabled={busy}
+                        onClick={() => {
+                          const off = !muted[p.id];
+                          void asPerson(p, { kind: off ? 'mute' : 'unmute' }, off ? `${p.name} muted.` : `${p.name} unmuted.`).then((ok) => {
+                            if (ok) setMuted((m) => ({ ...m, [p.id]: off }));
+                          });
+                        }}
+                      >
+                        {muted[p.id] ? `${p.name} unmutes` : `${p.name} mutes`}
+                      </button>
+                      {theirAsks.map((a) => (
+                        <button key={a.id} type="button" className={cx('ve-btn ve-btn--primary', classNames.button, classNames.buttonPrimary)} disabled={busy}
+                          onClick={() => void uploadAs(p, a)}
+                        >
+                          {`${p.name} uploads ${a.title}`}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })
+          : null}
 
         {transcriptOpen && (
           <div className="ve-sim__transcript">

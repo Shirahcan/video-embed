@@ -35,6 +35,7 @@ export { CallFrame } from './components/CallFrame';
 export type { CallFrameProps, LeftCallHow, RecoveryStatus } from './components/CallFrame';
 export { parseTranscriptLines, SimulatedCallRoom, TRANSCRIPT_SCRIPTS } from './components/SimulatedCallRoom';
 export type { CallSimulation, SimulatedCallEvent, SimulatedCallRoomProps, SimulatedPerson, TranscriptScript } from './components/SimulatedCallRoom';
+export type { SimActivityEntry, SimActivityKind, SimActivityOut } from './simulatedCall';
 export { DeviceCheck } from './components/DeviceCheck';
 export { ExternalCall, externalCallPlatform } from './components/ExternalCall';
 export { BackupCallOffer } from './components/BackupCallOffer';

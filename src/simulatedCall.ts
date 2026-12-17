@@ -9,12 +9,37 @@ import type { DailyCall } from '@daily-co/daily-js';
  *
  * What it deliberately cannot do, and says so rather than pretending:
  *  - media: every tile is initials (no tracks), the self tile included;
- *  - other browsers: app messages (chat, hands, reactions, document asks) stay in THIS browser; a second tester's
- *    browser does not hear them. Joins, leaves and the call's end are the simulation's and do reach the product;
+ *  - other browsers: since 2026-12-17 chat, reactions, hands, mutes and document asks go through the test call's
+ *    activity log when the product passes one (`onActivity` out, {@link SimulatedDailyCall.play} in), so a second tester's
+ *    browser, or a walk acting as someone, sees them. Without a log they stay in THIS browser, as before;
  *  - presenting a screen and background effects: refused with a reason the screen shows.
  */
 
 type Handler = (event?: unknown) => void;
+
+/** Something a person did in a TEST call, as the service's activity log keeps it (video-service TestActivityController). */
+export type SimActivityKind = 'chat' | 'reaction' | 'hand_up' | 'hand_down' | 'mute' | 'unmute' | 'doc_ask' | 'doc_received';
+
+export interface SimActivityOut {
+  kind: SimActivityKind;
+  /** Whom it is for (a lowered hand, a host's mute, a document asked or received); absent = everyone. */
+  to?: string | null;
+  data?: { text?: string; emoji?: string; id?: string; title?: string };
+}
+
+export interface SimActivityEntry extends SimActivityOut {
+  seq: number;
+  from: string;
+  from_name?: string | null;
+}
+
+/** The drawn screen's own app messages (drawnChat, drawnHands, drawnDocRequests, hostControls). */
+const CHAT = 'chat-msg';
+const REACTION = 've-reaction';
+const LOWER_HAND = 've-hand-lower';
+const MUTED_BY_HOST = 've-muted-by-host';
+const DOC_REQUEST = 've-doc-request';
+const DOC_RECEIVED = 've-doc-received';
 
 export interface SimulatedCallPerson {
   /** The person's id (the product's user id), also their session id in this call. */
@@ -47,8 +72,76 @@ export class SimulatedDailyCall {
   constructor(
     self: SimulatedCallPerson,
     private readonly onRemove?: (personId: string) => void,
+    /** Where this browser's own actions go (the test call's shared activity log); without it they stay here. */
+    private readonly onActivity?: (entry: SimActivityOut) => void,
   ) {
     this.self = SimulatedDailyCall.participant(self, true);
+  }
+
+  private share(entry: SimActivityOut): void {
+    try {
+      this.onActivity?.(entry);
+    } catch {
+      /* the log is best effort: the call itself goes on */
+    }
+  }
+
+  /**
+   * Play what the OTHER people on the test call did (owner 2026-12-17: two testers in two browsers, or a walk acting as
+   * someone, see each other's chat, reactions, hands, mutes and document asks). Each entry becomes the event the drawn
+   * screen already listens for. `catchUp`: entries from before this browser joined only set state (a raised hand, a
+   * mute); a chat line or a reaction from then is not replayed, as Daily does not replay them either.
+   */
+  play(entries: SimActivityEntry[], catchUp = false): void {
+    const me = this.self.session_id;
+    for (const e of entries) {
+      if (e.from === me) continue;
+      const data = e.data ?? {};
+      const forMe = e.to === me;
+      switch (e.kind) {
+        case 'chat':
+          if (!catchUp) this.emit('app-message', { data: { event: CHAT, message: data.text ?? '', name: e.from_name ?? '', room: 'main-room' }, fromId: e.from });
+          break;
+        case 'reaction':
+          if (!catchUp) this.emit('app-message', { data: { event: REACTION, emoji: data.emoji }, fromId: e.from });
+          break;
+        case 'hand_up':
+        case 'hand_down': {
+          // Someone lowering MY hand (a host), or a person raising or lowering their own.
+          if (forMe && e.kind === 'hand_down') {
+            if (!catchUp) this.emit('app-message', { data: { event: LOWER_HAND }, fromId: e.from });
+            break;
+          }
+          const who = e.to ? this.present.get(e.to) : this.present.get(e.from);
+          if (who) {
+            who.userData = { ve_hand: e.kind === 'hand_up' ? Date.now() : null };
+            this.emit('participant-updated', { participant: who });
+          }
+          break;
+        }
+        case 'mute':
+        case 'unmute': {
+          if (forMe && e.kind === 'mute') {
+            if (!catchUp) this.emit('app-message', { data: { event: MUTED_BY_HOST }, fromId: e.from });
+            this.setLocalAudio(false);
+            break;
+          }
+          const who = this.present.get(e.to ?? e.from);
+          if (who) {
+            who.audio = e.kind === 'unmute';
+            who.tracks.audio = e.kind === 'unmute' ? { state: 'interrupted' } : { ...OFF };
+            this.emit('participant-updated', { participant: who });
+          }
+          break;
+        }
+        case 'doc_ask':
+          if (forMe && !catchUp) this.emit('app-message', { data: { event: DOC_REQUEST, id: data.id, title: data.title }, fromId: e.from });
+          break;
+        case 'doc_received':
+          if (forMe && !catchUp) this.emit('app-message', { data: { event: DOC_RECEIVED, id: data.id, title: data.title }, fromId: e.from });
+          break;
+      }
+    }
   }
 
   /** The people in the call now (the simulation's `present`), the viewer included: joins and leaves become events. */
@@ -108,9 +201,11 @@ export class SimulatedDailyCall {
 
   /** Mic and camera are remembered (the bar's state follows), with no media behind them. */
   setLocalAudio(on: boolean): this {
+    const changed = this.self.audio !== on;
     this.self.audio = on;
     this.self.tracks.audio = { state: on ? 'interrupted' : 'off' };
     this.updatedSelf();
+    if (changed) this.share({ kind: on ? 'unmute' : 'mute' });
     return this;
   }
 
@@ -130,14 +225,39 @@ export class SimulatedDailyCall {
   }
 
   setUserData(data: unknown): Promise<void> {
+    const before = (this.self.userData as { ve_hand?: number | null } | undefined)?.ve_hand ?? null;
     this.self.userData = data;
     this.updatedSelf();
+    const after = (data as { ve_hand?: number | null } | undefined)?.ve_hand ?? null;
+    if (Boolean(before) !== Boolean(after)) this.share({ kind: after ? 'hand_up' : 'hand_down' });
     return Promise.resolve();
   }
 
-  /** Kept in this browser only (see the class note). */
+  /** Kept here, and shared through the test call's activity log so the other browsers on the call see it. */
   sendAppMessage(data: unknown, to: string = '*'): this {
     this.sentMessages.push({ data, to });
+    const d = (data ?? {}) as { event?: string; message?: string; emoji?: string; id?: string; title?: string };
+    const target = to === '*' ? null : to;
+    switch (d.event) {
+      case CHAT:
+        if (typeof d.message === 'string' && d.message.trim() !== '') this.share({ kind: 'chat', data: { text: d.message } });
+        break;
+      case REACTION:
+        if (d.emoji) this.share({ kind: 'reaction', data: { emoji: d.emoji } });
+        break;
+      case LOWER_HAND:
+        if (target) this.share({ kind: 'hand_down', to: target });
+        break;
+      case MUTED_BY_HOST:
+        if (target) this.share({ kind: 'mute', to: target });
+        break;
+      case DOC_REQUEST:
+        if (target && d.id) this.share({ kind: 'doc_ask', to: target, data: { id: d.id, title: d.title } });
+        break;
+      case DOC_RECEIVED:
+        if (target && d.id) this.share({ kind: 'doc_received', to: target, data: { id: d.id, title: d.title } });
+        break;
+    }
     return this;
   }
 
@@ -151,7 +271,7 @@ export class SimulatedDailyCall {
     }
     if (update.setAudio === false) {
       p.audio = false;
-      p.tracks.audio = OFF;
+      p.tracks.audio = { ...OFF };
       this.emit('participant-updated', { participant: p });
     }
     return this;
