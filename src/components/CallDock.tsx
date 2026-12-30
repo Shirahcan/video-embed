@@ -12,9 +12,9 @@ import {
 import type { CallFailure, CallFailureKind } from '../callErrors';
 import type { MediaDiagnosis } from '../diagnose';
 import type { PresenceKind, PresenceOptions, PresenceSender } from '../hooks/useCallPresence';
-import type { CallParticipant, WaitingPerson } from '../hooks/useDailyFrame';
+import type { CallParticipant, StartWith, WaitingPerson } from '../hooks/useDailyFrame';
 import { cx, useVideoUi } from '../theme';
-import { CallFrame, type LeftCallHow, type RecoveryStatus } from './CallFrame';
+import { CallFrame, type CallDoor, type LeftCallHow, type RecoveryStatus } from './CallFrame';
 import type { CallPanel } from './DrawnProductPanel';
 import type { DocumentUploadHandler } from '../drawnDocRequests';
 
@@ -59,6 +59,8 @@ export interface DockedCall {
   confirmLeave?: boolean;
   /** The product allows the drawn call screen (CallFrame `drawn`); the device still decides. */
   drawn?: boolean;
+  /** CallFrame `startWith`. A page that comes back without one keeps what the person chose. */
+  startWith?: StartWith | null;
 }
 
 /** The call's behaviour, from the page that owns it. Kept in a ref: changing them never touches the frame. */
@@ -88,6 +90,8 @@ export interface DockedCallHandlers {
   onParticipantsChange?: (people: CallParticipant[]) => void;
   onEndCue?: () => void;
   switchToBackup?: () => Promise<string>;
+  /** CallFrame `renderDoor`. */
+  renderDoor?: (door: CallDoor) => ReactNode;
 }
 
 export interface CallDockValue {
@@ -153,7 +157,8 @@ function sameCall(a: DockedCall, b: DockedCall): boolean {
     Boolean(a.continuity) === Boolean(b.continuity) &&
     (a.rememberAs ?? null) === (b.rememberAs ?? null) &&
     Boolean(a.confirmLeave) === Boolean(b.confirmLeave) &&
-    Boolean(a.drawn) === Boolean(b.drawn)
+    Boolean(a.drawn) === Boolean(b.drawn) &&
+    JSON.stringify(a.startWith ?? null) === JSON.stringify(b.startWith ?? null)
   );
 }
 
@@ -178,6 +183,8 @@ export function CallDockProvider({ children, navigate, className }: CallDockProv
   // The page's panels are STATE, not read through the ref: their content changes as the page does (a
   // note being typed), and the dock must redraw the open panel with it.
   const [panels, setPanels] = useState<CallPanel[] | undefined>(undefined);
+  // The page's own picture of waiting at the door: state for the same reason.
+  const [renderDoor, setRenderDoor] = useState<DockedCallHandlers['renderDoor']>(undefined);
   // D1a: whether this screen takes asked-for documents (state, so a page turning it on re-renders).
   const [docUpload, setDocUpload] = useState<{ maxBytes?: number; accept?: string } | null>(null);
   // The key of a call forgotten unjoined. Its page may still be mounted and re-register it on every
@@ -198,11 +205,12 @@ export function CallDockProvider({ children, navigate, className }: CallDockProv
     handlersRef.current = handlers ?? {};
     callKeyRef.current = next.key;
     setPanels(handlers?.panels);
+    setRenderDoor(() => handlers?.renderDoor);
     setDocUpload(keepUpload(uploadOf(handlers)));
     tell(handlers?.onDrawnShowing);
     setCall((prev) => {
       if (prev && prev.key === next.key) {
-        const merged = { ...next, url: prev.url };
+        const merged = { ...next, url: prev.url, startWith: next.startWith ?? prev.startWith ?? null };
         return sameCall(prev, merged) ? prev : merged;
       }
       return next;
@@ -213,6 +221,7 @@ export function CallDockProvider({ children, navigate, className }: CallDockProv
     if (callKeyRef.current !== key) return;
     handlersRef.current = { ...handlersRef.current, ...handlers };
     if ('panels' in handlers) setPanels(handlers.panels);
+    if ('renderDoor' in handlers) setRenderDoor(() => handlers.renderDoor);
     if ('onDocumentUpload' in handlers) setDocUpload(keepUpload(uploadOf(handlers)));
     tell(handlers.onDrawnShowing);
   }, [tell]);
@@ -223,6 +232,7 @@ export function CallDockProvider({ children, navigate, className }: CallDockProv
     showingRef.current = null;
     toldRef.current = null;
     setPanels(undefined);
+    setRenderDoor(undefined);
     setCall(null);
     setAnchorState(null);
     setOverlayState(null);
@@ -392,6 +402,8 @@ export function CallDockProvider({ children, navigate, className }: CallDockProv
             rememberAs={call.rememberAs ?? null}
             confirmLeave={Boolean(call.confirmLeave)}
             drawn={Boolean(call.drawn)}
+            startWith={call.startWith ?? null}
+            renderDoor={renderDoor}
             compact={isMinimized ? { onBack: () => navigate(call.returnHref), onFloated: setFloatedOut } : null}
             onScreenChange={onScreenChange}
             onJoined={onJoined}

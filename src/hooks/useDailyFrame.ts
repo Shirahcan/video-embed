@@ -33,6 +33,17 @@ export interface CallParticipant {
   video: boolean;
 }
 
+/** How a person goes in: what they switched off and which devices they picked on the page before the call. */
+export interface StartWith {
+  micOff?: boolean;
+  cameraOff?: boolean;
+  /** Browser device ids. The drawn screen uses them; Prebuilt remembers its own. */
+  micId?: string | null;
+  cameraId?: string | null;
+  /** The drawn screen's speaker ('' or absent = the system default). */
+  speakerId?: string | null;
+}
+
 export interface UseDailyFrameOptions {
   containerRef: RefObject<HTMLDivElement | null>;
   /** Full join URL including `?t=`. Null keeps the frame unmounted. */
@@ -61,6 +72,8 @@ export interface UseDailyFrameOptions {
    * two live microphones of the same person never echo). Read at join time.
    */
   startQuiet?: boolean;
+  /** What the person chose before joining. Read at join time; `startQuiet` still wins. */
+  startWith?: StartWith | null;
   /**
    * `prebuilt` (default): Daily's own call screen in an iframe. `drawn`: Daily's call object, with
    * no screen of its own; the caller draws the call from `call`. Changing it rebuilds the call.
@@ -87,8 +100,8 @@ export interface UseDailyFrameResult {
   deviceError: MediaDiagnosis | null;
   participantCount: number;
   waiting: WaitingPerson[];
-  /** Tear the frame down and join again (with whatever `url` is now). */
-  rejoin: () => void;
+  /** Tear the frame down and join again (with whatever `url` is now). `cameraOff`: this time without the camera. */
+  rejoin: (how?: { cameraOff?: boolean }) => void;
   /** Switch the frame's input devices without leaving the call. */
   setDevices: (devices: { audioDeviceId?: string; videoDeviceId?: string }) => void;
   /** Leave the call, as the call's own Leave button does. */
@@ -137,6 +150,7 @@ export function useDailyFrame({
   onKnock,
   onParticipantsChange,
   startQuiet = false,
+  startWith = null,
   mode = 'prebuilt',
   onLobby,
 }: UseDailyFrameOptions): UseDailyFrameResult {
@@ -156,6 +170,9 @@ export function useDailyFrame({
   const nameRef = useRef(userName);
   const knockNameRef = useRef(knockName);
   const quietRef = useRef(startQuiet);
+  const startWithRef = useRef(startWith);
+  // The person asked to come back without the camera (a weak connection): kept for later rejoins too.
+  const cameraOffRef = useRef(false);
 
   // Latest callbacks and URL without rebuilding the frame (a re-minted token must not).
   useLayoutEffect(() => {
@@ -164,11 +181,14 @@ export function useDailyFrame({
     nameRef.current = userName;
     knockNameRef.current = knockName;
     quietRef.current = startQuiet;
+    startWithRef.current = startWith;
   });
 
   const identity = roomIdentity(url);
 
-  const rejoin = useCallback(() => {
+  const rejoin = useCallback((how?: { cameraOff?: boolean }) => {
+    // `=== true`: some callers hand this straight to onClick, and an event is not a choice.
+    if (how?.cameraOff === true) cameraOffRef.current = true;
     setFailure(null);
     setDeviceError(null);
     setNonce((n) => n + 1);
@@ -354,7 +374,16 @@ export function useDailyFrame({
 
         const joinUrl = urlRef.current;
         if (!joinUrl) return;
-        const quiet = quietRef.current ? { startAudioOff: true, startVideoOff: true } : {};
+        const chosen = startWithRef.current;
+        const quiet = quietRef.current
+          ? { startAudioOff: true, startVideoOff: true }
+          : {
+              ...(chosen?.micOff ? { startAudioOff: true } : {}),
+              ...(chosen?.cameraOff || cameraOffRef.current ? { startVideoOff: true } : {}),
+              // Device ids are the call object's; Prebuilt keeps its own choice and ignores ours.
+              ...(mode === 'drawn' && chosen?.micId ? { audioSource: chosen.micId } : {}),
+              ...(mode === 'drawn' && chosen?.cameraId ? { videoSource: chosen.cameraId } : {}),
+            };
         // The call object ignores a pass inside the URL (the person lands in the lobby): pass it apart.
         const target = mode === 'drawn' ? splitJoinUrl(joinUrl) : { url: joinUrl, token: null };
         const where = target.token ? { url: target.url, token: target.token } : { url: target.url };

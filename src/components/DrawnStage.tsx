@@ -69,6 +69,8 @@ export interface DrawnStageProps {
    * call by CallFrame, with "Having trouble?"; the stage does not repeat it.
    */
   setDevices?: (devices: { audioDeviceId?: string; videoDeviceId?: string }) => void;
+  /** The speaker picked on the page before the call ('' = the system default). */
+  startSpeaker?: string;
   /** People asking to be let in (the host's list), shown in the People panel (F1). */
   waiting?: WaitingPerson[];
   /** Let a waiting person in (true) or turn them away (false). */
@@ -86,9 +88,9 @@ export interface DrawnStageProps {
   uploadAccept?: string;
 }
 
-export function DrawnStage({ call, access = null, compact = null, onLeave, onEndForEveryone, onUseStandard, setDevices, waiting = [], onAnswer, onRemovePerson, panels = [], transcribing = false, onDocumentUpload, uploadMaxBytes, uploadAccept }: DrawnStageProps) {
+export function DrawnStage({ call, access = null, compact = null, onLeave, onEndForEveryone, onUseStandard, setDevices, startSpeaker = '', waiting = [], onAnswer, onRemovePerson, panels = [], transcribing = false, onDocumentUpload, uploadMaxBytes, uploadAccept }: DrawnStageProps) {
   const { labels } = useVideoUi();
-  const devices = useDrawnDevices(call, { microphone: labels.microphone, camera: labels.camera, speaker: labels.speaker }, setDevices);
+  const devices = useDrawnDevices(call, { microphone: labels.microphone, camera: labels.camera, speaker: labels.speaker }, setDevices, startSpeaker);
   // The browser refused to play the call's sound (no click on the page yet): one button fixes it.
   const [soundBlocked, setSoundBlocked] = useState(false);
   // One side panel at a time: the chat or the people (F1), each sliding over the stage.

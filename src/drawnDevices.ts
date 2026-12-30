@@ -56,10 +56,12 @@ export function useDrawnDevices(
   names: { microphone: string; camera: string; speaker: string },
   /** How to switch microphone / camera: the frame's own setDevices, so a device error clears once a switch works. */
   switchInput?: (devices: { audioDeviceId?: string; videoDeviceId?: string }) => void,
+  /** The speaker picked before the call; ignored where the browser offers no choice. */
+  startSpeaker = '',
 ): DrawnDevices {
   const [lists, setLists] = useState<{ microphones: DeviceChoice[]; cameras: DeviceChoice[]; speakers: DeviceChoice[] }>({ microphones: [], cameras: [], speakers: [] });
   const [current, setCurrent] = useState<Current>({ mic: null, camera: null, micLabel: null, cameraLabel: null });
-  const [speakerId, setSpeakerId] = useState('');
+  const [speakerId, setSpeakerId] = useState(() => (speakerChoiceSupported() ? startSpeaker : ''));
   const [notice, setNotice] = useState<DrawnDevices['notice']>(null);
   // A switch the person asked for is not news; only the ones that happened to them are.
   const chosenRef = useRef<{ kind: DeviceKind; at: number } | null>(null);

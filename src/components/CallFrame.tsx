@@ -4,7 +4,8 @@ import type { MediaDiagnosis } from '../diagnose';
 import { useCallPresence, type PresenceAnswer, type PresenceSender } from '../hooks/useCallPresence';
 import { presenceDeviceId } from '../presenceDevice';
 import { InCallElsewhere } from './InCallElsewhere';
-import { useDailyFrame, type CallParticipant, type WaitingPerson } from '../hooks/useDailyFrame';
+import type { DailyCall } from '@daily-co/daily-js';
+import { useDailyFrame, type CallParticipant, type StartWith, type WaitingPerson } from '../hooks/useDailyFrame';
 import { useSingleTabCall } from '../hooks/useSingleTabCall';
 import { forgetInCall, rememberInCall } from '../callMemory';
 import { chooseCallScreen, preferStandardScreen, type CallScreen } from '../callScreen';
@@ -27,6 +28,25 @@ export type RecoveryStatus = 'idle' | 'repairing' | 'repaired' | 'failed' | 'off
 
 /** Why the person is out of the call: they left, or a host removed them. */
 export type LeftCallHow = 'left' | 'removed';
+
+/** Somebody at the door: they asked to come in (`asking`), or a host said no (`denied`). */
+export interface CallDoor {
+  access: 'asking' | 'denied';
+  /** This person's own camera while they wait, or null with it off. */
+  localVideo: MediaStreamTrack | null;
+  /** Ask once more. */
+  askAgain: () => void;
+}
+
+/** This person's own camera track, or null with it off or the call torn down. */
+function ownVideo(call: DailyCall | null): MediaStreamTrack | null {
+  try {
+    const track = call?.participants()?.local?.tracks?.video;
+    return track && track.state !== 'off' && track.state !== 'blocked' ? (track.persistentTrack ?? null) : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface CallFrameProps {
   /** The tokened join URL the product's backend handed out. */
@@ -172,6 +192,13 @@ export interface CallFrameProps {
    * waiting or leave (owner 2026-10-15). Keep waiting asks again after as long again. 0 = never.
    */
   aloneAfterMinutes?: number;
+  /** What the person chose on the page before the call (`useMediaCheck().chosen`). Read when they join. */
+  startWith?: StartWith | null;
+  /**
+   * The product's own page while this person waits to be let in, or was not (drawn screen only). It stands in
+   * place of the whole call; absent = the call's own notice. To stop asking, the product takes the frame away.
+   */
+  renderDoor?: (door: CallDoor) => ReactNode;
   /** Hide the frame. */
   enabled?: boolean;
   /**
@@ -238,7 +265,7 @@ async function stillAsking(): Promise<boolean> {
 /** Ending the call: the host's confirm, the request, and the call being over for everyone. */
 type EndStep = 'none' | 'confirm' | 'ending' | 'left-host' | 'ended';
 
-function DailyCallFrame({ url, userName = null, knockName = null, fetchFreshUrl, onJoined, onLeft, onLeftCall, onRemovePerson, panels, onDrawnShowing, transcribing = false, onDocumentUpload, uploadMaxBytes, uploadAccept, onFailure, onDeviceError, onKnock, onEndForEveryone, checkEnded, onEnded, presence, backup, scheduledEnd = null, endCueAction, startedAt = null, onParticipantsChange, micRef, overlay, aloneAfterMinutes = 15, singleTab = true, rememberAs = null, confirmLeave = false, drawn = false, compact = null, onScreenChange, continuity = false, enabled = true, className, style }: CallFrameProps) {
+function DailyCallFrame({ url, userName = null, knockName = null, fetchFreshUrl, onJoined, onLeft, onLeftCall, onRemovePerson, panels, onDrawnShowing, transcribing = false, onDocumentUpload, uploadMaxBytes, uploadAccept, onFailure, onDeviceError, onKnock, onEndForEveryone, checkEnded, onEnded, presence, backup, scheduledEnd = null, endCueAction, startedAt = null, onParticipantsChange, micRef, overlay, aloneAfterMinutes = 15, singleTab = true, rememberAs = null, confirmLeave = false, drawn = false, compact = null, onScreenChange, continuity = false, startWith = null, renderDoor, enabled = true, className, style }: CallFrameProps) {
   // Call continuity: one id per browser, and what to do about the person's other device.
   const [deviceId] = useState<string | null>(() => (continuity && presence && !userName && typeof window !== 'undefined' ? presenceDeviceId() : null));
   // 'checking' until the service answers; 'other' when they are in on another device and have not chosen.
@@ -460,6 +487,7 @@ function DailyCallFrame({ url, userName = null, knockName = null, fetchFreshUrl,
     knockName,
     enabled: enabled && !tab.heldElsewhere && continuityStep === 'clear',
     startQuiet: joinQuiet,
+    startWith,
     mode: screen,
     // The drawn screen knocks itself (P2d); only a knock it cannot make falls back to Prebuilt's.
     onLobby: fallBackToPrebuilt,
@@ -612,8 +640,13 @@ function DailyCallFrame({ url, userName = null, knockName = null, fetchFreshUrl,
     onDrawnShowing?.(drawnShowing);
   }, [drawnShowing, onDrawnShowing]);
 
+  const door = renderDoor && screen === 'drawn' && !ended && (frame.access === 'asking' || frame.access === 'denied')
+    ? { access: frame.access, localVideo: ownVideo(frame.call), askAgain: () => frame.rejoin() }
+    : null;
+
   return (
-    <div className={cx('ve-call', className)} style={style}>
+    <div className={cx('ve-call', door !== null && 've-call--door', className)} style={style}>
+      {door ? <div className="ve-door">{renderDoor?.(door)}</div> : null}
       <KnockBar
         waiting={frame.waiting}
         // On the drawn screen there is no Daily request to click: the host lets people in from here.
@@ -683,6 +716,7 @@ function DailyCallFrame({ url, userName = null, knockName = null, fetchFreshUrl,
               }}
               onEndForEveryone={onEndForEveryone ? () => void endForEveryone() : undefined}
               setDevices={frame.setDevices}
+              startSpeaker={startWith?.speakerId ?? ''}
               waiting={frame.waiting}
               onRemovePerson={onRemovePerson}
               panels={panels}
@@ -844,6 +878,16 @@ function DailyCallFrame({ url, userName = null, knockName = null, fetchFreshUrl,
                 onClick={() => (REPAIRABLE.has(failure.kind) && fetchFreshUrl ? void repair(failure) : frame.rejoin())}
               >
                 {recovery === 'failed' ? labels.tryAgain : labels.rejoin}
+              </button>
+            ) : null}
+            {/* A connection too weak for the picture often carries the voice: offered while and after we try. */}
+            {recovery !== 'repairing' && (failure.kind === 'network' || RETRYABLE.has(failure.kind)) ? (
+              <button type="button" className={cx('ve-btn', classNames.button)} onClick={() => {
+                // Our own next try would join a second time with the camera on.
+                if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+                frame.rejoin({ cameraOff: true });
+              }}>
+                {labels.rejoinWithoutCamera}
               </button>
             ) : null}
             {backup && (recovery === 'failed' || failure.kind === 'unsupported-browser') ? (

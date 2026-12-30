@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   diagnoseMediaError,
   mediaAvailability,
@@ -7,6 +7,7 @@ import {
   currentBrowser,
   type MediaDiagnosis,
 } from '../diagnose';
+import type { StartWith } from './useDailyFrame';
 
 /**
  * The pre-join check: microphone, camera and speaker, each tested for real and each with
@@ -18,8 +19,9 @@ import {
  * device is opened on its own). Devices are released on `stop()` and on unmount, so the
  * call itself can open them.
  */
-export type MicStatus = 'idle' | 'asking' | 'checking' | 'heard' | 'silent' | 'error';
-export type CameraStatus = 'idle' | 'asking' | 'checking' | 'ok' | 'error';
+export type MicStatus = 'idle' | 'asking' | 'checking' | 'heard' | 'silent' | 'error' | 'off';
+/** `off`: the person switched it off themselves. */
+export type CameraStatus = 'idle' | 'asking' | 'checking' | 'ok' | 'error' | 'off';
 export type SpeakerStatus = 'idle' | 'playing' | 'asking' | 'heard' | 'not-heard';
 
 export interface DeviceOption {
@@ -40,6 +42,11 @@ export interface MediaCheck {
   selectSpeaker: (deviceId: string) => void;
   playTone: () => Promise<void>;
   answerSpeaker: (heard: boolean) => void;
+  /** Switch one off (its light goes out) or on again. */
+  turnMic: (on: boolean) => Promise<void>;
+  turnCamera: (on: boolean) => Promise<void>;
+  /** What to hand the call (`startWith`): what is switched off here, and the devices in use. */
+  chosen: StartWith;
   stop: () => void;
 }
 
@@ -73,6 +80,10 @@ export function useMediaCheck(): MediaCheck {
   const camStream = useRef<MediaStream | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | null>(null);
+  // Each opening has a number. One that answers after it was switched off, replaced or the page went away is
+  // closed at once: a permission prompt can be answered long after, and the camera light would stay on.
+  const micTurn = useRef(0);
+  const camTurn = useRef(0);
 
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
@@ -89,6 +100,7 @@ export function useMediaCheck(): MediaCheck {
   }, []);
 
   const stopMic = useCallback(() => {
+    micTurn.current += 1;
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     micStream.current?.getTracks().forEach((t) => t.stop());
@@ -98,6 +110,7 @@ export function useMediaCheck(): MediaCheck {
   }, []);
 
   const stopCamera = useCallback(() => {
+    camTurn.current += 1;
     camStream.current?.getTracks().forEach((t) => t.stop());
     camStream.current = null;
   }, []);
@@ -119,11 +132,16 @@ export function useMediaCheck(): MediaCheck {
 
   const startMic = useCallback(async (deviceId: string) => {
     stopMic();
+    const turn = micTurn.current;
     // 'asking' until the browser hands over the device: its permission prompt can sit there,
     // and "say something" while nothing is listening sends people talking to a dead mic.
     setMic({ status: 'asking', level: 0, diagnosis: null, deviceId });
     try {
       const stream = await open('audio', deviceId);
+      if (turn !== micTurn.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       micStream.current = stream;
       setMic((m) => ({ ...m, status: 'checking' }));
       const active = stream.getAudioTracks()[0]?.getSettings().deviceId ?? deviceId;
@@ -159,20 +177,27 @@ export function useMediaCheck(): MediaCheck {
       };
       rafRef.current = requestAnimationFrame(tick);
     } catch (err) {
+      if (turn !== micTurn.current) return;
       setMic({ status: 'error', level: 0, diagnosis: diagnoseMediaError(err, 'microphone'), deviceId });
     }
   }, [open, refreshDevices, stopMic]);
 
   const startCamera = useCallback(async (deviceId: string) => {
     stopCamera();
+    const turn = camTurn.current;
     setCamera({ status: 'asking', stream: null, diagnosis: null, deviceId });
     try {
       const stream = await open('video', deviceId);
+      if (turn !== camTurn.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       camStream.current = stream;
       const active = stream.getVideoTracks()[0]?.getSettings().deviceId ?? deviceId;
       setCamera({ status: 'ok', stream, diagnosis: null, deviceId: active });
       void refreshDevices();
     } catch (err) {
+      if (turn !== camTurn.current) return;
       // The microphone keeps working: a call with sound only is still a call.
       setCamera({ status: 'error', stream: null, diagnosis: diagnoseMediaError(err, 'camera'), deviceId });
     }
@@ -188,7 +213,10 @@ export function useMediaCheck(): MediaCheck {
     }
     setAutoFixed([]);
     // One after the other: some browsers show one permission prompt at a time.
+    const turn = camTurn.current;
     await startMic(mic.deviceId);
+    // Switched off, or the page left, while the microphone's prompt was open: the camera stays closed.
+    if (turn !== camTurn.current) return;
     await startCamera(camera.deviceId);
   }, [available, startMic, startCamera, mic.deviceId, camera.deviceId]);
 
@@ -241,6 +269,28 @@ export function useMediaCheck(): MediaCheck {
     setSpeaker((s) => ({ ...s, status: heard ? 'heard' : 'not-heard' }));
   }, []);
 
+  const micId = mic.deviceId;
+  const turnMic = useCallback(async (on: boolean) => {
+    if (on) return startMic(micId);
+    stopMic();
+    setMic((m) => ({ ...m, status: 'off', level: 0, diagnosis: null }));
+  }, [startMic, stopMic, micId]);
+
+  const cameraId = camera.deviceId;
+  const turnCamera = useCallback(async (on: boolean) => {
+    if (on) return startCamera(cameraId);
+    stopCamera();
+    setCamera((c) => ({ ...c, status: 'off', stream: null, diagnosis: null }));
+  }, [startCamera, stopCamera, cameraId]);
+
+  const micOff = mic.status === 'off';
+  const cameraOff = camera.status === 'off';
+  const speakerId = speaker.deviceId;
+  const chosen = useMemo<StartWith>(
+    () => ({ micOff, cameraOff, micId: micId || null, cameraId: cameraId || null, speakerId: speakerId || null }),
+    [micOff, cameraOff, micId, cameraId, speakerId],
+  );
+
   const stop = useCallback(() => {
     stopMic();
     stopCamera();
@@ -275,6 +325,9 @@ export function useMediaCheck(): MediaCheck {
     selectSpeaker,
     playTone,
     answerSpeaker,
+    turnMic,
+    turnCamera,
+    chosen,
     stop,
   };
 }

@@ -42,6 +42,8 @@ export interface VideoLabels {
   tryAgain: string;
   rejoin: string;
   joinWithoutCamera: string;
+  /** After a lost connection: come back with the voice only. */
+  rejoinWithoutCamera: string;
   // Call failures and recovery
   failureTitle: (kind: CallFailureKind) => string;
   failureDetail: (kind: CallFailureKind) => string;
@@ -503,6 +505,7 @@ export const DEFAULT_VIDEO_LABELS: VideoLabels = {
   tryAgain: 'Try again',
   rejoin: 'Rejoin the call',
   joinWithoutCamera: 'Join with sound only',
+  rejoinWithoutCamera: 'Go back in without camera',
   failureTitle: (kind) => {
     switch (kind) {
       case 'room-missing':
