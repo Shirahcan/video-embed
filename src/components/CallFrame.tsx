@@ -294,7 +294,13 @@ function DailyCallFrame({ url, userName = null, knockName = null, fetchFreshUrl,
     presence('check', { deviceId })
       .then((answer) => {
         if (!live) return;
-        if (answer && answer.elsewhere) {
+        // Already answered on the product's page before the call: not asked a second time.
+        const chosen = answer && answer.elsewhere ? startWith?.otherDevice : null;
+        if (chosen) {
+          takeOverRef.current = chosen === 'move';
+          setJoinQuiet(chosen === 'both');
+          setContinuityStep('clear');
+        } else if (answer && answer.elsewhere) {
           setElsewhereSince(answer.elsewhere.since);
           setContinuityStep('other');
         } else {

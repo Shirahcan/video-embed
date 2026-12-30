@@ -446,6 +446,20 @@ describe('CallFrame call continuity', () => {
     await waitFor(() => expect(latest().quiet).toEqual([true]));
   });
 
+  it('does not ask again when the page before the call asked already', async () => {
+    const presence = vi.fn(async (kind: string, _options?: unknown) => (kind === 'check' ? { elsewhere: { since: '2026-11-25T15:02:00Z' }, superseded: false } : {}));
+    const { unmount } = render(<CallFrame url="https://shirah.daily.co/room?t=C5" presence={presence} continuity startWith={{ otherDevice: 'move' }} />);
+    await waitFor(() => expect(latest().quiet).toEqual([false]));
+    act(() => latest().emit('joined-meeting'));
+    await waitFor(() => expect(presence).toHaveBeenCalledWith('join', { deviceId: expect.any(String), takeOver: true }));
+    expect(screen.queryByText('Switch here')).toBeNull();
+    unmount();
+
+    render(<CallFrame url="https://shirah.daily.co/room?t=C6" presence={presence} continuity startWith={{ otherDevice: 'both' }} />);
+    await waitFor(() => expect(latest().joins).toEqual(['https://shirah.daily.co/room?t=C6']));
+    expect(latest().quiet).toEqual([true]);
+  });
+
   it('leaves the call and says so when another device takes it over', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

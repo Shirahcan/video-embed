@@ -42,6 +42,8 @@ export interface StartWith {
   cameraId?: string | null;
   /** The drawn screen's speaker ('' or absent = the system default). */
   speakerId?: string | null;
+  /** In this call on another device already, and asked about it before joining: move the call here, or use both with this one silent. */
+  otherDevice?: 'move' | 'both' | null;
 }
 
 export interface UseDailyFrameOptions {
